@@ -78,6 +78,8 @@ FUNCTIONS={
     "Mod":(2,lambda x,y:core.real(sp.Mod(_scalar(x),_scalar(y)))),
     "defect":(3,_defect),
     "get_axial_tuple": (1, core.get_axial_tuple),
+    "reflect": (2, core.reflect),
+    "get_real_line": (1, core.get_real_line),
 }
 
 
@@ -95,8 +97,11 @@ def evaluate(expr, env=None, _active=frozenset()):
         raise Unbound(f"Unbound symbol: {expr.name}")
     if isinstance(expr,BINARY):
         return operation(expr,evaluate(expr.left,env,_active),evaluate(expr.right,env,_active))
-    if isinstance(expr,Negate):
-        return core.real(-_scalar(evaluate(expr.operand,env,_active)))
+    if isinstance(expr, Negate):
+        value = evaluate(expr.operand, env, _active)
+        if isinstance(value, core.KNum):
+            return core.negate(value)
+        return core.real(-_scalar(value))
     if isinstance(expr,Call):
         if expr.name not in FUNCTIONS:
             raise core.MathError(f"Unknown function: {expr.name}")

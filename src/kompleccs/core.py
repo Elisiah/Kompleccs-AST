@@ -98,13 +98,20 @@ def c(t):
 
 ZERO, e, q, p, j = KNum(0), c(0), c(1), c(2), c(sp.Rational(1, 2))
 eta, mu = c(sp.Rational(1, 3)), c(sp.Rational(2, 3))
+jq, jp = c(sp.Rational(3, 2)), c(sp.Rational(5, 2))
 CONSTANTS = {"e": e, "q": q, "p": p, "j": j, "jq": c(sp.Rational(3, 2)),
              "jp": c(sp.Rational(5, 2)), "eta": eta, "mu": mu, "η": eta, "μ": mu,
              "zero": ZERO, "pi": sp.pi}
 
 
 def as_k(x):
-    return x if isinstance(x, KNum) else KNum(real(x), 0)
+    if isinstance(x, KNum):
+        return x
+    x = real(x)
+    if sign(x) < 0:
+        return KNum(-x, jq.direction)
+
+    return KNum(x, 0)
 
 
 def delta(a, b):
@@ -167,9 +174,8 @@ def roots(a, n):
     return tuple(KNum(a.radius**(1/n), (a.direction+3*k)/n) for k in range(int(n)))
 
 
-def conjugate(a):
-    a = as_k(a)
-    return KNum(a.radius, -a.direction)
+def conjugate(z):
+    return reflect(e, z)
 
 
 def distance(a, b):
@@ -188,6 +194,20 @@ def midpoint(a, b):
     z = combine(a,b)
     return KNum(z.radius/2,z.direction)
 
+
+def negate(a):
+    return multiply(jq, a)
+
+
+def reflect(a, z):
+    a, z = as_k(a), as_k(z)
+    if a.is_zero:
+        raise MathError("Reflection axis must have a direction.")
+
+    return KNum(
+        z.radius,
+        2 * a.direction - z.direction
+    )
 
 def projection(a):
     a = as_k(a)
@@ -232,3 +252,11 @@ def get_axial_tuple(value):
 
     t = real(value)
     return tuple(angle_mod(t + k) for k in range(3))
+
+def get_real_line(a):
+    a = as_k(a)
+    if a.is_zero:
+        raise MathError("Zero has no unique real line.")
+    unit = c(a.direction)
+    
+    return unit, negate(unit)
