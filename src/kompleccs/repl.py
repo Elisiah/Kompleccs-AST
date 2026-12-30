@@ -2,6 +2,8 @@ import argparse
 import re
 import sys
 
+import sympy as sp
+from . import core
 from .parser import parse_with_info, ParseError
 from .ast import pretty
 from .core import CONSTANTS, KNum, MathError
@@ -15,6 +17,7 @@ Functions: c, polar, roots, mag, arg, dist, midpoint, conj, R, I,
 Commands:
   let name = expression           save expression
   :ast expression                 show syntax tree
+  :info expression                inspect a value
   :approx expression              decimal approximation
   :display                        show display mode
   :display auto|exact|decimal     set display mode
@@ -25,7 +28,64 @@ Commands:
 
 Combination is right-associated. Angles are in units of pi."""
 
+def describe(value):
+    z = core.as_k(value)
 
+    if z.is_zero:
+        return "\n".join([
+            "Value:                0",
+            "Magnitude:            0",
+            "Angle:                undefined",
+            "Canonical negative:   0",
+            "Triaxial:             undefined",
+            "Real line:            undefined",
+            "On P:                 True",
+            "On J:                 True",
+            "Multiplicative order: undefined",
+        ])
+
+    r, t = z.radius, z.direction
+
+    def membership(result):
+        return "Unknown" if result is None else str(result)
+
+    def fmt_tuple(values):
+        return "{" + ", ".join(map(str, values)) + "}"
+
+    if core.sign(r - 1) != 0:
+        order = "Infinite"
+    elif isinstance(t, sp.Rational):
+        order = str((t / 3).q)
+    elif t.is_rational is False:
+        order = "Infinite"
+    else:
+        order = "Unknown"
+
+    polar = (
+        f"c({t})" if r == 1
+        else f"({r})*c({t})"
+    )
+
+    properties = {
+        "Value": str(z),
+        "Polar": polar,
+        "Magnitude": str(r),
+        "Angle": f"{t}π",
+        "Degrees": f"{sp.simplify(180*t)}°",
+        "Canonical negative": str(core.negate(z)),
+        "Triaxial": fmt_tuple(core.get_axial_tuple(z)),
+        "Real line": fmt_tuple(core.get_real_line(z)),
+        "On P": membership(t.is_integer),
+        "On J": membership(
+            (t - sp.Rational(1, 2)).is_integer
+        ),
+        "Multiplicative order": order,
+    }
+
+    return "\n".join(
+        f"{name + ':':22} {result}"
+        for name, result in properties.items()
+    )
 class Session:
     def __init__(self):
         self.env = {}
@@ -89,7 +149,7 @@ class Session:
         if line.startswith(":"):
             cmd, _, arg = line.partition(" ")
 
-            if cmd not in (":ast", ":approx"):
+            if cmd not in (":ast", ":approx", ":info"):
                 raise MathError(f"Unknown command: {cmd}")
 
             if not arg.strip():
@@ -100,6 +160,9 @@ class Session:
 
             if cmd == ":ast":
                 output = repr(expr)
+
+            elif cmd == ":info":
+                output = describe(evaluate(expr, self.env))
 
             elif cmd == ":approx":
                 v = evaluate(expr, self.env)
