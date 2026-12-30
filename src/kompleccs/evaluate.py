@@ -1,6 +1,7 @@
 from .ast import *
 from . import core
 import sympy as sp
+from .functions import Domain, FunctionDef
 
 
 class Unbound(core.MathError):
@@ -14,8 +15,8 @@ def _scalar(x):
 
 
 def _single(x):
-    if isinstance(x,tuple):
-        raise core.MathError("A set of roots cannot be used as a single number.")
+    if isinstance(x, (tuple, Domain, FunctionDef)):
+        raise core.MathError("Expected a single number")
     return x
 
 
@@ -87,13 +88,23 @@ def evaluate(expr, env=None, _active=frozenset()):
     env={} if env is None else env
     if isinstance(expr,Literal):
         return expr.value
-    if isinstance(expr,Name):
+    if isinstance(expr, Name):
         if expr.name in env:
-            if expr.name in _active:
-                raise core.MathError(f"Cyclic definition: {expr.name}")
-            val=env[expr.name]
-            return evaluate(val,env,_active|{expr.name}) if isinstance(val,Expr) else val
-        if expr.name in core.CONSTANTS:return core.CONSTANTS[expr.name]
+            val = env[expr.name]
+
+            if isinstance(val, Expr):
+                if expr.name in _active:
+                    raise core.MathError(
+                        f"Cyclic definition: {expr.name}"
+                    )
+                return evaluate(
+                    val, env, _active | {expr.name}
+                )
+            return val
+
+        if expr.name in core.CONSTANTS:
+            return core.CONSTANTS[expr.name]
+
         raise Unbound(f"Unbound symbol: {expr.name}")
     if isinstance(expr,BINARY):
         return operation(expr,evaluate(expr.left,env,_active),evaluate(expr.right,env,_active))
@@ -102,17 +113,62 @@ def evaluate(expr, env=None, _active=frozenset()):
         if isinstance(value, core.KNum):
             return core.negate(value)
         return core.real(-_scalar(value))
-    if isinstance(expr,Call):
+    if isinstance(expr, Call):
+        if expr.name in ("domain", "codomain"):
+            if len(expr.args) != 1:
+                raise core.MathError(
+                    f"{expr.name} expects one function."
+                )
+            f = evaluate(expr.args[0], env, _active)
+            if not isinstance(f, FunctionDef):
+                raise core.MathError(
+                    "Expected a user-defined function."
+                )
+            return (
+                f.domain if expr.name == "domain"
+                else f.codomain
+            )
+        f = env.get(expr.name)
+        if isinstance(f, FunctionDef):
+            if len(expr.args) != 1:
+                raise core.MathError(
+                    f"{expr.name} expects one argument."
+                )
+            key = ("function", expr.name)
+            if key in _active:
+                raise core.MathError(
+                    f"Recursive call: {expr.name}"
+                )
+            value = f.domain.check(
+                evaluate(expr.args[0], env, _active)
+            )
+            local = {**env, f.parameter: value}
+            result = evaluate(
+                f.body, local, _active | {key}
+            )
+            return f.codomain.check(result)
+
         if expr.name not in FUNCTIONS:
-            raise core.MathError(f"Unknown function: {expr.name}")
-        arity,func=FUNCTIONS[expr.name]
-        if len(expr.args)!=arity:
-            raise core.MathError(f"{expr.name} expects {arity} arguments.")
-        return func(*(_single(evaluate(arg,env,_active)) for arg in expr.args))
+            raise core.MathError(
+                f"Unknown function: {expr.name}"
+            )
+        arity, func = FUNCTIONS[expr.name]
+
+        if len(expr.args) != arity:
+            raise core.MathError(
+                f"{expr.name} expects {arity} arguments."
+            )
+
+        return func(*(
+            _single(evaluate(arg, env, _active))
+            for arg in expr.args
+        ))
     raise TypeError(type(expr))
 
 
 def format_value(v, mode="exact", digits=8):
+    if isinstance(v, (Domain, FunctionDef)):
+        return str(v)
     if isinstance(v, tuple):
         return "{" + ", ".join(
             format_value(x, mode, digits) for x in v

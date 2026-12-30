@@ -7,8 +7,8 @@ from . import core
 from .parser import parse_with_info, ParseError
 from .ast import pretty
 from .core import CONSTANTS, KNum, MathError
-from .evaluate import evaluate, format_value, Unbound
-
+from .evaluate import evaluate, format_value, Unbound, FUNCTIONS
+from .functions import Domain, FunctionDef
 
 HELP = """Expressions: e + q + p, (e + q) + p, 2e ⊕ 2c(1/3), eta^3
 Functions: c, polar, roots, mag, arg, dist, midpoint, conj, R, I,
@@ -110,17 +110,63 @@ class Session:
 
         if line == ":list":
             return "\n".join(
-                f"{k} = {pretty(v)}"
+                f"{k}{v}" if isinstance(v, FunctionDef)
+                else f"{k} = {pretty(v)}"
                 for k, v in self.env.items()
             ) or "(empty)"
 
         if line.startswith("let "):
+            fn = re.fullmatch(
+                r"let\s+([^\W\d]\w*)\s*"
+                r"\(\s*([^\W\d]\w*)\s*:\s*(\w+)\s*\)"
+                r"\s*->\s*(\w+)\s*=\s*(.+)",
+                line
+            )
+
+            if fn:
+                name, parameter, domain, codomain, source = fn.groups()
+
+                if (
+                    name in CONSTANTS
+                    or name in FUNCTIONS
+                    or name in ("domain", "codomain")
+                ):
+                    raise MathError("Cannot overwrite a built-in name.")
+
+                if parameter in CONSTANTS or parameter == name:
+                    raise MathError("Invalid parameter name.")
+
+                try:
+                    domain = Domain(domain)
+                    codomain = Domain(codomain)
+                except ValueError:
+                    raise MathError(
+                        "Expected R, P, K or K_star."
+                    ) from None
+
+                parsed = parse_with_info(source)
+
+                f = FunctionDef(
+                    parameter,
+                    domain,
+                    codomain,
+                    parsed.expr
+                )
+
+                self.env[name] = f
+
+                return self._with_association(
+                    parsed, source, f"{name}{f}"
+                )
+
             m = re.fullmatch(
                 r"let\s+([^\W\d]\w*)\s*=\s*(.+)", line
             )
 
             if not m:
-                raise ParseError("Usage: let name = expression")
+                raise ParseError(
+                    "Expected a variable or function declaration."
+                )
 
             name, source = m.groups()
 
@@ -168,6 +214,9 @@ class Session:
                 v = evaluate(expr, self.env)
 
                 def approx(x):
+                    if isinstance(x, (Domain, FunctionDef)):
+                        return str(x)
+
                     if isinstance(x, KNum):
                         r, t = x.approx()
                         return f"radius={r}, t={t}"
