@@ -8,7 +8,8 @@ from .parser import parse_with_info, ParseError
 from .ast import pretty
 from .core import CONSTANTS, KNum, MathError
 from .evaluate import evaluate, format_value, Unbound, FUNCTIONS
-from .functions import Domain, FunctionDef
+from .functions import Domain, FunctionDef, PowerSet, parse_domain
+from .sets import Arc
 
 HELP = """Expressions: e + q + p, (e + q) + p, 2e ⊕ 2c(1/3), eta^3
 Functions: c, polar, roots, mag, arg, dist, midpoint, conj, R, I,
@@ -118,8 +119,9 @@ class Session:
         if line.startswith("let "):
             fn = re.fullmatch(
                 r"let\s+([^\W\d]\w*)\s*"
-                r"\(\s*([^\W\d]\w*)\s*:\s*(\w+)\s*\)"
-                r"\s*->\s*(\w+)\s*=\s*(.+)",
+                r"\(\s*([^\W\d]\w*)\s*:\s*"
+                r"(Set\(\w+\*?\)|\w+\*?)\s*\)"
+                r"\s*->\s*(Set\(\w+\*?\)|\w+\*?)\s*=\s*(.+)",
                 line
             )
 
@@ -137,11 +139,11 @@ class Session:
                     raise MathError("Invalid parameter name.")
 
                 try:
-                    domain = Domain(domain)
-                    codomain = Domain(codomain)
+                    domain = parse_domain(domain)
+                    codomain = parse_domain(codomain)
                 except ValueError:
                     raise MathError(
-                        "Expected R, P, K or K_star."
+                        "Expected R, P, K, K* or Set(...)."
                     ) from None
 
                 parsed = parse_with_info(source)
@@ -214,7 +216,7 @@ class Session:
                 v = evaluate(expr, self.env)
 
                 def approx(x):
-                    if isinstance(x, (Domain, FunctionDef)):
+                    if isinstance(x, (Arc, Domain, PowerSet, FunctionDef)):
                         return str(x)
 
                     if isinstance(x, KNum):

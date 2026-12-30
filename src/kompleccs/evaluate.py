@@ -1,7 +1,8 @@
 from .ast import *
 from . import core
 import sympy as sp
-from .functions import Domain, FunctionDef
+from .functions import Domain, FunctionDef, PowerSet
+from .sets import Arc, negations
 
 
 class Unbound(core.MathError):
@@ -15,8 +16,11 @@ def _scalar(x):
 
 
 def _single(x):
-    if isinstance(x, (tuple, Domain, FunctionDef)):
-        raise core.MathError("Expected a single number")
+    if isinstance(
+        x, (tuple, Arc, Domain, PowerSet, FunctionDef)
+    ):
+        raise core.MathError("Expected a single number.")
+
     return x
 
 
@@ -53,6 +57,19 @@ def _arg(z):
 def _defect(a,b,c):
     return core.distance(core.combine(core.combine(a,b),c),core.combine(a,core.combine(b,c)))
 
+# already worked but incase they type it as ast
+def sqrt_value(x):
+    if isinstance(x, core.KNum):
+        return core.roots(x, 2)
+
+    return core.real(sp.sqrt(_scalar(x)))
+
+
+def cbrt_value(x):
+    if isinstance(x, core.KNum):
+        return core.roots(x, 3)
+
+    return core.real(sp.real_root(_scalar(x), 3))
 
 FUNCTIONS={
     "c":(1,lambda t:core.c(_scalar(t))),
@@ -81,6 +98,9 @@ FUNCTIONS={
     "get_axial_tuple": (1, core.get_axial_tuple),
     "reflect": (2, core.reflect),
     "get_real_line": (1, core.get_real_line),
+    "sqrt": (1, sqrt_value),
+    "cbrt": (1, cbrt_value),
+    "negations": (1, lambda x: negations(Domain.K.check(x))),
 }
 
 
@@ -167,7 +187,7 @@ def evaluate(expr, env=None, _active=frozenset()):
 
 
 def format_value(v, mode="exact", digits=8):
-    if isinstance(v, (Domain, FunctionDef)):
+    if isinstance(v, (Arc, Domain, PowerSet, FunctionDef)):
         return str(v)
     if isinstance(v, tuple):
         return "{" + ", ".join(

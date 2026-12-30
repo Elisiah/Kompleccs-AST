@@ -3,6 +3,7 @@ from enum import Enum
 import sympy as sp
 
 from .ast import Expr, pretty
+from .sets import Arc
 from . import core
 
 class Domain(Enum):
@@ -15,8 +16,12 @@ class Domain(Enum):
         return self.value
 
     def check(self, value):
-        if isinstance(value, (tuple, Domain, FunctionDef)):
-            raise core.MathError("Expected a number")
+        if isinstance(
+            value, (tuple, Arc, Domain, PowerSet, FunctionDef)
+        ):
+            raise core.MathError(
+                f"Expected a number in {self}."
+            )
 
         if self is Domain.R:
             if isinstance(value, core.KNum):
@@ -41,10 +46,38 @@ class Domain(Enum):
         return value
 
 @dataclass(frozen=True)
+class PowerSet:
+    base: Domain
+
+    def __str__(self):
+        return f"Set({self.base})"
+
+    def check(self, value):
+        if isinstance(value, tuple):
+            return tuple(
+                self.base.check(x) for x in value
+            )
+
+        if isinstance(value, Arc):
+            if self.base is Domain.K:
+                return value
+            if self.base is Domain.K_STAR and not value.is_zero:
+                return value
+
+        raise core.MathError(f"Arc is not a subset in {self.base}")
+
+
+def parse_domain(source):
+    if source.startswith("Set(") and source.endswith(")"):
+        return PowerSet(Domain(source[4:-1]))
+
+    return Domain(source)
+
+@dataclass(frozen=True)
 class FunctionDef:
     parameter: str
-    domain: Domain
-    codomain: Domain
+    domain: Domain | PowerSet
+    codomain: Domain | PowerSet
     body: Expr
 
     def __str__(self):
